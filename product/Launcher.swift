@@ -1057,8 +1057,9 @@ func settingsAlert(_ item: Installation) -> (
     let network = NSPopUpButton()
     network.addItems(withTitles: ["Internet (Ptolemy gives the address)", "Private LAN between machines"])
     network.selectItem(at: item.privateLAN ? 1 : 0)
-    network.toolTip = "Private LAN: every machine set to it is on one network, with no Internet. Nothing there gives "
-        + "addresses: set the server's address by hand and turn on its DHCP and DNS service."
+    network.toolTip = "Private LAN: every machine set to it is on one network. Nothing there gives addresses: set the "
+        + "server's address by hand and turn on its DHCP and DNS. The Internet is reached through the server, which "
+        + "takes 10.77.0.15 as a second address (router 10.77.0.2) and shares it with natd."
     let disk = NSTextField(string: String(item.diskGiB))
     disk.widthAnchor.constraint(equalToConstant: 64).isActive = true
     func head(_ s: String) -> NSTextField {

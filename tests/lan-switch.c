@@ -76,6 +76,62 @@ static int next(int fd, int ms) {
         return -1;
     return b[14]; /* frame() puts the tag after the EtherType */
 }
+/* The next frame of EtherType type within ms into out; its length, or -1. */
+static int next_of(int fd, unsigned type, uint8_t *out, int ms) {
+    for (int tries = 0; tries < 16; tries++) {
+        struct pollfd p = {fd, POLLIN, 0};
+        if (poll(&p, 1, ms) <= 0)
+            return -1;
+        uint8_t len[2];
+        if (all(fd, len, 2, 0))
+            return -1;
+        unsigned n = (unsigned)len[0] << 8 | len[1];
+        if (n < 14 || n > 2048 || all(fd, out, n, 0))
+            return -1;
+        if ((unsigned)(out[12] << 8 | out[13]) == type)
+            return (int)n;
+    }
+    return -1;
+}
+static void send_raw(int fd, const uint8_t *f, unsigned n) {
+    uint8_t len[2] = {(uint8_t)(n >> 8), (uint8_t)n};
+    all(fd, len, 2, 1);
+    all(fd, (void *)f, n, 1);
+}
+static unsigned arp(uint8_t *f, const uint8_t mac[6], uint32_t from, uint32_t to) {
+    memset(f, 0, 60);
+    memset(f, 255, 6);
+    memcpy(f + 6, mac, 6);
+    f[12] = 8, f[13] = 6, f[15] = 1, f[16] = 8, f[18] = 6, f[19] = 4, f[21] = 1;
+    memcpy(f + 22, mac, 6);
+    for (int i = 0; i < 4; i++)
+        f[28 + i] = (uint8_t)(from >> (24 - 8 * i)), f[38 + i] = (uint8_t)(to >> (24 - 8 * i));
+    return 60;
+}
+/* An IPv4/UDP frame (no UDP checksum) from mac/from:sport to dst-mac/to:dport. */
+static unsigned udp4(uint8_t *f, const uint8_t dst[6], const uint8_t mac[6], uint32_t from, uint32_t to, unsigned sport,
+                     unsigned dport, const uint8_t *data, unsigned n) {
+    memset(f, 0, 42 + n);
+    memcpy(f, dst, 6);
+    memcpy(f + 6, mac, 6);
+    f[12] = 8;
+    uint8_t *ip = f + 14;
+    ip[0] = 0x45, ip[8] = 64, ip[9] = 17;
+    ip[2] = (uint8_t)((28 + n) >> 8), ip[3] = (uint8_t)(28 + n);
+    for (int i = 0; i < 4; i++)
+        ip[12 + i] = (uint8_t)(from >> (24 - 8 * i)), ip[16 + i] = (uint8_t)(to >> (24 - 8 * i));
+    uint32_t v = 0;
+    for (int i = 0; i < 20; i += 2)
+        v += (unsigned)ip[i] << 8 | ip[i + 1];
+    while (v >> 16)
+        v = (v & 65535) + (v >> 16);
+    ip[10] = (uint8_t)(~v >> 8), ip[11] = (uint8_t)~v;
+    uint8_t *u = ip + 20;
+    u[0] = (uint8_t)(sport >> 8), u[1] = (uint8_t)sport, u[2] = (uint8_t)(dport >> 8), u[3] = (uint8_t)dport;
+    u[4] = (uint8_t)((8 + n) >> 8), u[5] = (uint8_t)(8 + n);
+    memcpy(u + 8, data, n);
+    return 42 + n;
+}
 static pid_t run(const char *exe, const char *dir) {
     pid_t pid;
     char *argv[] = {(char *)exe, (char *)dir, NULL};
@@ -118,6 +174,39 @@ int main(int argc, char **argv) {
     CHECK(next(c, 1000) == -1, "a malformed length drops its sender");
     frame(a, mb, ma, 4);
     CHECK(next(b, 1000) == 4, "the others carry on");
+    /* The Internet port: the machine at 10.77.0.15 (the server) gets the router; another address and DHCP get nothing. */
+    const uint32_t guest = 0x0a4d000f, gateway = 0x0a4d0002;
+    uint8_t f[2048], router[6];
+    while (next(a, 100) != -1 || next(b, 100) != -1) {
+    }
+    send_raw(b, f, arp(f, mb, 0x0a4d0021, gateway));
+    CHECK(next_of(b, 0x806, f, 500) == -1, "the Internet port ignores a machine at another address");
+    uint8_t discover[244] = {1, 1, 6};
+    memcpy(discover + 28, mb, 6);
+    discover[236] = 0x63, discover[237] = 0x82, discover[238] = 0x53, discover[239] = 0x63;
+    discover[240] = 53, discover[241] = 1, discover[242] = 1, discover[243] = 255;
+    uint8_t everyone[6] = {255, 255, 255, 255, 255, 255};
+    send_raw(b, f, udp4(f, everyone, mb, 0, 0xffffffff, 68, 67, discover, sizeof discover));
+    CHECK(next_of(a, 0x800, f, 300) > 0, "a DHCP DISCOVER reaches the other machines (the server)");
+    CHECK(next_of(b, 0x800, f, 500) == -1, "the Internet port gives no DHCP");
+    send_raw(a, f, arp(f, ma, guest, gateway));
+    int got = next_of(a, 0x806, f, 1000);
+    CHECK(got >= 42 && f[21] == 2 && !memcmp(f, ma, 6) && f[28] == 10 && f[29] == 77 && f[31] == 2,
+          "the server at 10.77.0.15 gets the router's ARP reply");
+    memcpy(router, f + 22, 6);
+    int reply = 0; /* b sees the server's broadcast request, never the router's reply */
+    while ((got = next_of(b, 0x806, f, 300)) > 0)
+        reply |= f[21] == 2;
+    CHECK(!reply, "the router's reply goes to the server only");
+    /* A DNS query for example.com through the router, when this Mac has the Internet. */
+    const uint8_t query[] = {0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 7, 'e', 'x', 'a', 'm', 'p', 'l', 'e', 3, 'c', 'o', 'm', 0, 0, 1, 0, 1};
+    send_raw(a, f, udp4(f, router, ma, guest, 0x01010101, 40000, 53, query, sizeof query));
+    got = next_of(a, 0x800, f, 3000);
+    if (got > 0)
+        CHECK(f[14 + 9] == 17 && f[30] == 10 && f[33] == 15 && f[42] == 0x12 && f[43] == 0x34,
+              "a DNS reply comes back to the server through the Internet port");
+    else
+        printf("note: no DNS reply from 1.1.1.1 (is this Mac offline?); the Internet path was not checked\n");
     close(a);
     close(b);
     close(c);
@@ -129,6 +218,6 @@ int main(int argc, char **argv) {
     unlink(lock);
     rmdir(dir);
     if (!failures)
-        printf("PASS: ptolemy-lan: MACs, broadcast, learned unicast, flooding, one switch per directory\n");
+        printf("PASS: ptolemy-lan: MACs, broadcast, learned unicast, flooding, one switch per directory, the Internet port\n");
     return failures ? 1 : 0;
 }

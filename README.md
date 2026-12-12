@@ -430,19 +430,37 @@ Server have not been tried yet.
 Each machine normally has a network of its own: Ptolemy's NAT, which gives it its address (DHCP) and DNS and leads to
 the Internet. Machines on it do not see one another, so a Mac OS X Server cannot serve a client there. For that, set
 **Network: Private LAN between machines** in each machine's Settings. Every machine set so is on one Ethernet network,
-a switch on your Mac (`ptolemy-lan`, `src/lan_switch.c`, no privileges), with nothing else on it: no DHCP, no DNS and no
-way to the Internet but what a machine on it serves. Each machine keeps the same MAC address from start to start.
+a switch on your Mac (`ptolemy-lan`, `src/lan_switch.c`, no privileges). Nothing on it gives addresses or DNS but what
+a machine on it serves, and each machine keeps the same MAC address from start to start.
 
-For a server and a client:
+The switch also has an **Internet port**: Ptolemy's NAT without its DHCP, which serves only the machine that uses the
+address 10.77.0.15 (router 10.77.0.2). The server takes that address beside its own and shares it with its clients,
+as a server with a second card would: the clients reach the Internet only through the server.
 
-1. On the server, set a manual address in System Preferences → Network, for example 192.168.10.1, mask 255.255.255.0,
-   with itself as the DNS server.
-2. Turn on its DHCP service (Server Admin, DHCP/NetBoot) for a range such as 192.168.10.100-192.168.10.200, giving
-   192.168.10.1 as the DNS server, and its DNS service.
-3. Leave the client on DHCP. It gets its address and DNS from the server when it starts.
+For a server and a client (Mac OS X Server 10.1, with its one card, en0):
 
-The switch starts with the first machine and leaves half a minute after the last. Tested so far with the switch's
-own checks and with engines joining it; a server and client installed end to end have not been tried yet.
+1. On the server, set a manual address in System Preferences → Network, for example 192.168.10.1, mask
+   255.255.255.0, router 10.77.0.2, with itself as the DNS server.
+2. Give it the Internet port's address and share it, in Terminal as root:
+
+   ```sh
+   ifconfig en0 alias 10.77.0.15 netmask 255.255.255.0
+   route add default 10.77.0.2            # if the router field did not already
+   sysctl -w net.inet.ip.forwarding=1
+   sysctl -w net.inet.ip.redirect=0
+   natd -alias_address 10.77.0.15
+   ipfw add 100 divert natd ip from 192.168.10.0/24 to not 192.168.10.0/24 out via en0
+   ipfw add 110 divert natd ip from not 192.168.10.0/24 to 10.77.0.15 in via en0
+   ```
+
+   These last until the server restarts; a StartupItem can run them at every start.
+3. Turn on its DHCP service (Server Admin, DHCP/NetBoot) for a range such as 192.168.10.100-192.168.10.200, with
+   192.168.10.1 as router and DNS server, and its DNS service, forwarding to a public DNS server such as 1.1.1.1.
+4. Leave the client on DHCP. It gets its address, router and DNS from the server, and the Internet through it.
+
+The switch starts with the first machine and leaves half a minute after the last. Tested so far with the switch's own
+checks (two machines, the server's ARP and a DNS query to 1.1.1.1 through the Internet port) and with engines joining
+it; a booted server and client, and the natd steps above on 10.1, have not been tried yet.
 
 ## Classic Environment
 

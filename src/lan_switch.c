@@ -11,9 +11,15 @@
  * exits by itself once no machine has been connected for IDLE seconds.
  *
  * Each machine's MAC address is stable: a hash of the --disk path on the engine's command line (read from the
- * connected process), so a DHCP server sees the same client after every restart. Locally administered, unicast. */
+ * connected process), so a DHCP server sees the same client after every restart. Locally administered, unicast.
+ *
+ * The Internet port: Ptolemy's rootless NAT (net_user.c) is on the switch too, in its uplink mode - no DHCP, and it
+ * serves only the machine that uses its guest address. A server takes 10.77.0.15/24 (router 10.77.0.2, DNS the Mac's)
+ * as a second address and NATs its clients to it: the server gives them the Internet, as with a second card. */
+#include "net_user.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <limits.h>
 #include <poll.h>
 #include <signal.h>
@@ -51,7 +57,13 @@ typedef struct {
     int client;
     uint64_t seen;
 } Learned;
+enum { UPLINK = CLIENTS }; /* the Internet port's number in the table */
 static Client clients[CLIENTS];
+static PtUserNet *uplink;
+static PtNetIo uplink_io;
+static PtEvent uplink_event;
+static int uplink_pipe[2] = {-1, -1};
+static uint64_t uplink_rx, uplink_tx, uplink_dropped;
 static Learned table[TABLE];
 static volatile sig_atomic_t stopping;
 static int verbose;
@@ -149,6 +161,13 @@ static int queue(Client *c, const uint8_t *b, unsigned n) {
     return 1;
 }
 static void deliver(int to, const uint8_t *frame, unsigned n) {
+    if (to == UPLINK) {
+        if (uplink_io.send(uplink_io.opaque, frame, n))
+            uplink_dropped++;
+        else
+            uplink_tx++;
+        return;
+    }
     Client *c = &clients[to];
     uint8_t len[2] = {(uint8_t)(n >> 8), (uint8_t)n};
     if (c->out_n - c->out_at + n + 2 > OUT) {
@@ -184,13 +203,50 @@ static void forward(int from, const uint8_t *frame, unsigned n) {
     if (!(frame[0] & 1))
         for (int t = 0; t < TABLE; t++)
             if (table[t].seen && !memcmp(table[t].mac, frame, 6)) {
-                if (table[t].client != from && clients[table[t].client].ready)
-                    deliver(table[t].client, frame, n);
+                int to = table[t].client;
+                if (to != from && (to == UPLINK ? uplink != NULL : clients[to].ready))
+                    deliver(to, frame, n);
                 return;
             }
     for (int i = 0; i < CLIENTS; i++)
         if (i != from && clients[i].fd >= 0 && clients[i].ready)
             deliver(i, frame, n);
+    if (uplink && from != UPLINK)
+        deliver(UPLINK, frame, n);
+}
+/* The NAT's thread signals its event; this one turns that into a byte the poll loop sees. */
+static void *uplink_waker(void *unused) {
+    (void)unused;
+    uint64_t seen = pt_event_generation(&uplink_event);
+    while (!stopping) {
+        pt_event_wait(&uplink_event, seen, 200000000ull);
+        uint64_t now = pt_event_generation(&uplink_event);
+        if (now != seen) {
+            seen = now;
+            uint8_t b = 1;
+            (void)!write(uplink_pipe[1], &b, 1);
+        }
+    }
+    return NULL;
+}
+static void open_uplink(void) {
+    int error = 0;
+    uint8_t mac[6];
+    pt_event_init(&uplink_event);
+    if (pipe(uplink_pipe) || fcntl(uplink_pipe[0], F_SETFL, O_NONBLOCK) || fcntl(uplink_pipe[1], F_SETFL, O_NONBLOCK))
+        return;
+    uplink = pt_user_net_open(&uplink_event, NULL, mac, &error);
+    if (!uplink) {
+        fprintf(stderr, "ptolemy-lan: no Internet port (%d)\n", error);
+        return;
+    }
+    pt_user_net_uplink(uplink);
+    uplink_io = pt_user_net_io(uplink);
+    pthread_t t;
+    pthread_create(&t, NULL, uplink_waker, NULL);
+    pthread_detach(t);
+    if (verbose)
+        fprintf(stderr, "ptolemy-lan: Internet port: router 10.77.0.2 for the machine at 10.77.0.15\n");
 }
 /* Reads what a machine sent: its hello first, then frames. 0 when it should be dropped. */
 static int readable(int i) {
@@ -246,13 +302,19 @@ static int writable(Client *c) {
 }
 
 int main(int argc, char **argv) {
+    int internet = 1;
+    if (argc >= 3 && !strcmp(argv[1], "--no-internet")) {
+        internet = 0;
+        argv++;
+        argc--;
+    }
     if (argc == 3 && !strcmp(argv[1], "-v")) {
         verbose = 1;
         argv++;
         argc--;
     }
     if (argc != 2 || argv[1][0] != '/') {
-        fprintf(stderr, "Usage: %s [-v] /ABSOLUTE/DIRECTORY\n", argv[0]);
+        fprintf(stderr, "Usage: %s [--no-internet] [-v] /ABSOLUTE/DIRECTORY\n", argv[0]);
         return 2;
     }
     const char *dir = argv[1];
@@ -291,14 +353,20 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
     for (int i = 0; i < CLIENTS; i++)
         clients[i].fd = -1;
+    if (internet)
+        open_uplink();
     if (verbose)
         fprintf(stderr, "ptolemy-lan: listening on %s\n", addr.sun_path);
     uint64_t idle_since = now_s();
     while (!stopping) {
-        struct pollfd p[CLIENTS + 1];
-        int map[CLIENTS + 1], n = 0, connected = 0;
+        struct pollfd p[CLIENTS + 2];
+        int map[CLIENTS + 2], n = 0, connected = 0;
         p[n] = (struct pollfd){listener, POLLIN, 0};
         map[n++] = -1;
+        if (uplink) {
+            p[n] = (struct pollfd){uplink_pipe[0], POLLIN, 0};
+            map[n++] = UPLINK;
+        }
         for (int i = 0; i < CLIENTS; i++)
             if (clients[i].fd >= 0) {
                 connected++;
@@ -339,9 +407,19 @@ int main(int argc, char **argv) {
                 clients[slot].fd = fd;
                 clients[slot].out = out;
             }
+        if (uplink) { /* what the Internet sent back, whether or not the pipe said so */
+            uint8_t b[64];
+            while (read(uplink_pipe[0], b, sizeof b) > 0) {
+            }
+            uint8_t frame[FRAME];
+            for (int k; (k = uplink_io.receive(uplink_io.opaque, frame, sizeof frame)) > 0;) {
+                uplink_rx++;
+                forward(UPLINK, frame, (unsigned)k);
+            }
+        }
         for (int k = 1; k < n; k++) {
             int i = map[k];
-            if (clients[i].fd < 0)
+            if (i == UPLINK || clients[i].fd < 0)
                 continue;
             if (p[k].revents & (POLLERR | POLLNVAL) || ((p[k].revents & POLLIN || p[k].revents & POLLHUP) && !readable(i))) {
                 drop_client(i);
@@ -356,5 +434,11 @@ int main(int argc, char **argv) {
         if (clients[i].fd >= 0)
             drop_client(i);
     unlink(addr.sun_path);
+    if (uplink) {
+        if (verbose)
+            fprintf(stderr, "ptolemy-lan: Internet port: rx %llu, tx %llu, dropped %llu\n", (unsigned long long)uplink_rx,
+                    (unsigned long long)uplink_tx, (unsigned long long)uplink_dropped);
+        pt_user_net_close(uplink);
+    }
     return 0;
 }

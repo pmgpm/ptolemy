@@ -9,5 +9,8 @@ typedef struct PtUserNet PtUserNet;
 PtUserNet *pt_user_net_open(PtEvent *, _Atomic uint32_t *kick, uint8_t mac[6], int *error);
 PtNetIo pt_user_net_io(PtUserNet *);
 void pt_user_net_web(PtUserNet *, uint16_t port); /* new port-80 connections go to 127.0.0.1:port (0: off) */
+/* Before any frame: the Internet port of ptolemy-lan's private network. No DHCP; the guest is the machine that sends
+ * from the guest address (10.77.0.15), learned from its frames, so one machine - a server - routes the others. */
+void pt_user_net_uplink(PtUserNet *);
 void pt_user_net_close(PtUserNet *);
 #endif

@@ -59,6 +59,7 @@ struct PtUserNet {
     PtEvent *wake;
     _Atomic uint32_t *kick;
     _Atomic uint16_t web;
+    _Atomic int uplink; /* pt_user_net_uplink: no DHCP; the guest is whoever uses the guest address */
     uint8_t mac[6];
     uint32_t dns;
     uint16_t identification;
@@ -370,7 +371,15 @@ static void dhcp(PtUserNet *h, const uint8_t *b, unsigned n) {
 /* Dispatches one Ethernet frame from the guest: ARP for the gateway, then IPv4 ICMP echo, UDP (DHCP, DNS and other
  * flows) and TCP. */
 static void packet(PtUserNet *h, const uint8_t *b, unsigned n) {
-    if (n < 14 || memcmp(b + 6, h->mac, 6))
+    if (n < 14)
+        return;
+    /* The private LAN's Internet port (ptolemy-lan): the machine that sends from the guest address - an ARP for the
+     * gateway, or IPv4 - becomes the guest, MAC and all; a server routes its clients through it. */
+    if (atomic_load_explicit(&h->uplink, memory_order_relaxed) && memcmp(b + 6, h->mac, 6) && !(b[6] & 1) &&
+        ((u16(b + 12) == 0x806 && n >= 42 && u32(b + 28) == GUEST && !memcmp(b + 6, b + 22, 6)) ||
+         (u16(b + 12) == 0x800 && n >= 34 && u32(b + 26) == GUEST)))
+        memcpy(h->mac, b + 6, 6);
+    if (memcmp(b + 6, h->mac, 6))
         return;
     if (u16(b + 12) == 0x806) {
         if (n < 42 || u16(b + 14) != 1 || u16(b + 16) != 0x800 || b[18] != 6 || b[19] != 4 || u16(b + 20) != 1 ||
@@ -405,7 +414,8 @@ static void packet(PtUserNet *h, const uint8_t *b, unsigned n) {
     if ((proto != 17 || u16(udp + 6)) && sum(udp, bytes, proto == 1 ? 0 : pseudo))
         return;
     if (proto == 17 && u16(udp) == 68 && u16(udp + 2) == 67) {
-        dhcp(h, udp + 8, bytes - 8);
+        if (!atomic_load_explicit(&h->uplink, memory_order_relaxed)) /* on the LAN a machine serves DHCP */
+            dhcp(h, udp + 8, bytes - 8);
         return;
     }
     if (source != GUEST || destination >> 24 == 0 || destination >> 24 >= 224 || destination == GATEWAY ||
@@ -621,6 +631,9 @@ static int receive(void *opaque, uint8_t *b, unsigned n) {
 }
 static int link_up(void *p) {
     return !atomic_load(&((PtUserNet *)p)->stop);
+}
+void pt_user_net_uplink(PtUserNet *h) {
+    atomic_store(&h->uplink, 1);
 }
 void pt_user_net_web(PtUserNet *h, uint16_t port) {
     atomic_store(&h->web, port);
