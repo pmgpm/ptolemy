@@ -306,7 +306,7 @@ struct Look {
 /* What the stage shows; PtolemyApp fills it from the selected machine. */
 struct StageModel {
     var guest: Guest?  // nil: no machine is selected
-    var status = "", name = "", system = "", specs = "", note = "", primary = ""
+    var status = "", name = "", system = "", specs = "", note = "", primary = "", network = "On · Web gateway on"
     var primaryEnabled = true, actionsEnabled = false, busy = false
 }
 struct RowModel {
@@ -586,7 +586,7 @@ final class StageView: NSView {
         set(sharedHead, sharedHead.stringValue, 10, true, k.dim)
         set(sharedText, sharedText.stringValue, 12, false, k.text)
         set(netHead, netHead.stringValue, 10, true, k.dim)
-        set(netText, netText.stringValue, 12, false, k.text)
+        set(netText, model.network, 12, false, k.text)
         set(hint, hint.stringValue, 12, false, k.dim)
         primary.title = model.primary
         primary.isEnabled = model.primaryEnabled
@@ -1002,7 +1002,7 @@ func hostScreen(_ name: String? = nil) -> HostScreen? {
 func settingsAlert(_ item: Installation) -> (
     alert: NSAlert, profile: NSPopUpButton, screen: NSPopUpButton, cpu: NSPopUpButton, gpu: NSPopUpButton, vram: NSPopUpButton,
     ram: NSPopUpButton, disk: NSTextField,
-    display: NSPopUpButton, upscale: NSButton, scale: NSPopUpButton
+    display: NSPopUpButton, upscale: NSButton, scale: NSPopUpButton, network: NSPopUpButton
 ) {
     let alert = NSAlert()
     alert.messageText = "Settings for \(item.name)"
@@ -1052,6 +1052,13 @@ func settingsAlert(_ item: Installation) -> (
     let scale = NSPopUpButton()
     scale.addItems(withTitles: renderScales.map { $0 == "1" ? "As the System Draws" : "\($0)× Sharper" })
     scale.selectItem(at: renderScales.firstIndex(of: item.renderScale ?? defaultRenderScale) ?? 0)
+    /* Internet: the machine's own NAT, with DHCP and DNS from Ptolemy. Private LAN: one network for every machine set
+     * so, with no DHCP, DNS or way out but what a machine on it serves (Mac OS X Server's DHCP and DNS, say). */
+    let network = NSPopUpButton()
+    network.addItems(withTitles: ["Internet (Ptolemy gives the address)", "Private LAN between machines"])
+    network.selectItem(at: item.privateLAN ? 1 : 0)
+    network.toolTip = "Private LAN: every machine set to it is on one network, with no Internet. Nothing there gives "
+        + "addresses: set the server's address by hand and turn on its DHCP and DNS service."
     let disk = NSTextField(string: String(item.diskGiB))
     disk.widthAnchor.constraint(equalToConstant: 64).isActive = true
     func head(_ s: String) -> NSTextField {
@@ -1071,6 +1078,7 @@ func settingsAlert(_ item: Installation) -> (
         [head("Profile:"), profile], [head("Show On:"), screen], [head("Processor:"), cpu], [head("Graphics:"), gpu],
         [head("Video Memory:"), vram], [head("Memory:"), memory], [head("Display:"), display], [head("Picture:"), upscale],
         [head("3D Graphics:"), scale],
+        [head("Network:"), network],
         [head("Disk:"), size],
     ])
     grid.rowSpacing = 10
@@ -1090,8 +1098,9 @@ func settingsAlert(_ item: Installation) -> (
     display.setAccessibilityLabel("Display mode at startup")
     upscale.setAccessibilityLabel("Smooth a picture shown larger than the guest draws it, with MetalFX")
     scale.setAccessibilityLabel("How much larger than the system asks its 3D graphics are drawn")
+    network.setAccessibilityLabel("Network: the Internet, or the private network between machines")
     alert.accessoryView = grid
-    return (alert, profile, screen, cpu, gpu, vram, ram, disk, display, upscale, scale)
+    return (alert, profile, screen, cpu, gpu, vram, ram, disk, display, upscale, scale, network)
 }
 
 /* The menu bar: the commands of the window with their shortcuts, and the standard application, edit, view and window menus. */

@@ -982,6 +982,10 @@ struct Installation: Codable {
     var screenName: String? = nil  // the Mac display it shows on (NSScreen.localizedName); nil or not connected: the main one
     var displayCard: String? = nil  // Mac OS 9: the cards its "Display Preferences" were made with; nil: before b6-c322
     var vram: Int? = nil  // Tiger and Leopard: the Radeon's memory in MB, one of vramChoices; nil: videoMemory's default
+    /// The network: "lan", the machines' private network (ptolemy-lan, src/lan_switch.c) where one machine - Mac OS X
+    /// Server, say - gives the others DHCP and DNS; nil, the rootless NAT to the Internet (net_user.c), one per machine.
+    var network: String? = nil
+    var privateLAN: Bool { network == "lan" }
     var displayProfile: String { profile ?? (display == nil ? "window" : "custom") }
     var card: String { gpu ?? gpuChoices(self)[0].id }
     /// The memory the product gives the card when the system has a choice (vramChoices): Tiger 128, Leopard 256.
@@ -1005,6 +1009,7 @@ struct Installation: Codable {
             gpu.map { g in gpuChoices(self, all: true).contains { $0.id == g } } ?? true,
             "This graphics card does not run \(installerIdentity.system) here")
         try check(vram.map { vramChoices(self).contains($0) } ?? true, "Invalid video memory size")
+        try check(network == nil || network == "lan", "Invalid network")
     }
     static func load(_ folder: URL) throws -> Installation {
         var r = try JSONDecoder().decode(
@@ -1031,9 +1036,14 @@ struct Installation: Codable {
     }
 }
 struct ProductResources {
-    let engine: URL, rom: URL, tools: URL, legacyTools: URL, classicTools: URL
+    let engine: URL, rom: URL, tools: URL, legacyTools: URL, classicTools: URL, lanSwitch: URL
+    /// The private network's switch and its directory: the user's own, mode 0700, as the engine requires of a
+    /// --network-socket path (net_macos.m). Short enough for a socket path (104 bytes).
+    var lanDirectory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Ptolemy/LAN")
+    var lanSocket: URL { lanDirectory.appendingPathComponent("lan.sock") }
     init(root: URL) {
         engine = root.appendingPathComponent("ptolemy-engine")
+        lanSwitch = root.appendingPathComponent("ptolemy-lan")
         rom = root.appendingPathComponent("openbios-ppc")
         tools = root.appendingPathComponent("PtolemyTools.dmg")
         legacyTools = root.appendingPathComponent("PtolemyTools-legacy.dmg")  // guest/build-legacy.sh; optional
@@ -1066,6 +1076,44 @@ struct ProductResources {
         }
         return digest.map { String(format: "%02x", $0) }.joined()
     }
+    /// Starts the private network's switch unless one already serves lanDirectory (it holds lan.lock, so a second one
+    /// leaves at once), then waits until its socket takes connections. The switch outlives the app and leaves by itself
+    /// half a minute after the last machine.
+    func ensureLAN(timeout: TimeInterval = 5) throws {
+        func listening() -> Bool {
+            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+            guard fd >= 0 else { return false }
+            defer { close(fd) }
+            var addr = sockaddr_un()
+            addr.sun_family = sa_family_t(AF_UNIX)
+            let path = Array(lanSocket.path.utf8)
+            guard path.count < MemoryLayout.size(ofValue: addr.sun_path) else { return false }
+            withUnsafeMutableBytes(of: &addr.sun_path) { raw in raw.copyBytes(from: path) }
+            return withUnsafePointer(to: &addr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0 }
+            }
+        }
+        if listening() { return }
+        try check(FileManager.default.isExecutableFile(atPath: lanSwitch.path), "This Ptolemy has no private network (ptolemy-lan)")
+        try FileManager.default.createDirectory(at: lanDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: lanDirectory.path)
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            let p = Process()
+            p.executableURL = lanSwitch
+            p.arguments = [lanDirectory.path]
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try p.run()
+            for _ in 0..<20 {
+                if listening() { return }
+                if !p.isRunning { break }  // another switch holds the lock and is still starting, or just left
+                usleep(50_000)
+            }
+        }
+        throw InstallError("The private network did not start")
+    }
     func validate() throws {
         for p in [engine, rom, tools] { try regular(p) }
         try check(FileManager.default.isExecutableFile(atPath: engine.path), "The bundled engine is not executable")
@@ -1076,6 +1124,9 @@ struct ProductResources {
             "--ram-mb", String(item.ram), "--audio", "--nvram", folder.appendingPathComponent("nvram.bin").path, "--of",
             "auto-boot?=true", "--network-user", "--window", "--seconds", "0",
         ]  // rootless network on by default
+        if item.privateLAN, let i = a.firstIndex(of: "--network-user") {  // the machines' own network (ptolemy-lan)
+            a.replaceSubrange(i...i, with: ["--network-socket", lanSocket.path])
+        }
         if item.installerIdentity.classic { a.append("--network-gmac") }
         // Explicit model selection leaves the engine's optimization policy independent.
         a += ["--cpu", item.cpu == "7447a-dual" ? "7447a" : item.cpu]  // Dual G4: two 7447A, PT_CPUS=2 (environment(_:_:))

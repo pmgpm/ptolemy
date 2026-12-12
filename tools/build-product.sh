@@ -14,6 +14,9 @@ swiftc -swift-version 5 -target arm64-apple-macos15 -O -module-cache-path "$PWD/
     product/main.swift build/product/about.o \
     -framework AppKit -framework CryptoKit -framework IOKit -framework DiskArbitration \
     -o build/Ptolemy.app/Contents/MacOS/Ptolemy
+# The private network between machines (src/lan_switch.c): an unprivileged switch the engines join.
+clang -std=c11 -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Werror -target arm64-apple-macos15 src/lan_switch.c \
+    -o build/Ptolemy.app/Contents/Resources/ptolemy-lan
 cp product/Info.plist build/Ptolemy.app/Contents/Info.plist
 # The build's label in the launcher's title ("dev8", "rc1"), when given.
 if [ -n "${PT_PRODUCT_LABEL:-}" ]; then plutil -replace PtolemyBuildLabel -string "$PT_PRODUCT_LABEL" build/Ptolemy.app/Contents/Info.plist; fi

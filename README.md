@@ -173,7 +173,7 @@ a G4 7455 processor card and a Radeon 9000 Mac Edition.
 | MacIO | KeyLargo: OpenPIC, VIA and PMU, DBDMA, Screamer sound | `src/platform.c`, `src/pmu.c`, `src/dma.c`, `src/audio.c` |
 | Storage | ATA disk (LBA48), ATAPI CD/DVD-RW, USB mass storage | `src/ata.c`, `src/atapi.c`, `src/scsi.c`, `src/usb_msc.c` |
 | USB | OHCI with HID keyboard, tablet and mouse; the Mac's camera as a UVC camera | `src/ohci.c`, `src/hid.c`, `src/input.c`, `src/usb_uvc.c` |
-| Network | RTL8139 (Mac OS X), GMAC (Mac OS 9), user-mode NAT | `src/net_rtl.c`, `src/net_gem.c`, `src/net_user.c` |
+| Network | RTL8139 (Mac OS X), GMAC (Mac OS 9), user-mode NAT, a private LAN between machines | `src/net_rtl.c`, `src/net_gem.c`, `src/net_user.c`, `src/lan_switch.c` |
 | Graphics | Optics: ATI Radeon 9700 (R300) and Radeon 9000 (RV250); 3dfx Voodoo 5 5500 (VSA-100) | `src/optics/`, `src/vsa100*.c` |
 | Firmware | A fork of OpenBIOS (Open Firmware) | `firmware/openbios/` |
 
@@ -424,6 +424,25 @@ it by the `ServerVersion.plist` beside `SystemVersion.plist` and names it as suc
 machine called "Puma Server"). Everything else - processor, graphics card, mouse, network, the missing Tools - is
 the same as for the client 10.0 or 10.1 above. The 10.1 Server disc (5K10) is recognised; installing it and 10.0
 Server have not been tried yet.
+
+### A private network between machines
+
+Each machine normally has a network of its own: Ptolemy's NAT, which gives it its address (DHCP) and DNS and leads to
+the Internet. Machines on it do not see one another, so a Mac OS X Server cannot serve a client there. For that, set
+**Network: Private LAN between machines** in each machine's Settings. Every machine set so is on one Ethernet network,
+a switch on your Mac (`ptolemy-lan`, `src/lan_switch.c`, no privileges), with nothing else on it: no DHCP, no DNS and no
+way to the Internet but what a machine on it serves. Each machine keeps the same MAC address from start to start.
+
+For a server and a client:
+
+1. On the server, set a manual address in System Preferences → Network, for example 192.168.10.1, mask 255.255.255.0,
+   with itself as the DNS server.
+2. Turn on its DHCP service (Server Admin, DHCP/NetBoot) for a range such as 192.168.10.100-192.168.10.200, giving
+   192.168.10.1 as the DNS server, and its DNS service.
+3. Leave the client on DHCP. It gets its address and DNS from the server when it starts.
+
+The switch starts with the first machine and leaves half a minute after the last. Tested so far with the switch's
+own checks and with engines joining it; a server and client installed end to end have not been tried yet.
 
 ## Classic Environment
 

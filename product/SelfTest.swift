@@ -575,6 +575,29 @@ func productSelfTest() throws {
     if let oldFast = oldFast { setenv("PT_CPU_FAST", oldFast, 1) } else { unsetenv("PT_CPU_FAST") }
 
     try check(a.contains("--network-user") && !a.contains("--network-gmac"), "Tiger: RTL8139 on the user network")
+    /* Private LAN: the engine joins ptolemy-lan's socket instead of its own NAT; old records have no network. */
+    var lan = item
+    lan.network = "lan"
+    try lan.validate()
+    let la = resources.arguments(lan, folder, cd: nil)
+    try check(
+        !la.contains("--network-user") && la.firstIndex(of: "--network-socket").map { la[$0 + 1] == resources.lanSocket.path } == true
+            && resources.lanSocket.path.utf8.count < 104 && !item.privateLAN && lan.privateLAN,
+        "Private LAN: --network-socket to the switch")
+    lan.network = "bridge"
+    try reject { try lan.validate() }
+    /* The bundled switch, when there is one: started once, found the second time. */
+    let bundled = ProductResources(root: Bundle.main.resourceURL ?? root)
+    if FileManager.default.isExecutableFile(atPath: bundled.lanSwitch.path) {
+        var r = bundled
+        r.lanDirectory = URL(fileURLWithPath: "/private/tmp/ptolemy-lan-selftest-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: r.lanDirectory) }
+        try r.ensureLAN()
+        try r.ensureLAN()
+        let info = try FileManager.default.attributesOfItem(atPath: r.lanDirectory.path)
+        try check((info[.posixPermissions] as? Int) == 0o700 && FileManager.default.fileExists(atPath: r.lanSocket.path),
+            "Private LAN: the switch listens in a directory of mode 0700")
+    }
     try check(
         a.contains("--boot-cd") && !a.contains("--overlay") && resources.environment(.installer)["PT_RESTART"] == "exit"
             && resources.environment(.ready)["PT_FULLSCREEN"] == "1", "Installer/ready launch contract")

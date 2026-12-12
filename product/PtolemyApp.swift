@@ -115,6 +115,7 @@ final class PtolemyApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDra
                     ? "Ready"
                     : item.phase == .toolsPending ? "Setup: Ptolemy Tools are next" : "Installation not finished"
             m.name = item.name
+            m.network = item.privateLAN ? "Private LAN between machines" : "On · Web gateway on"
             m.system = "\(Art.fullName(item.shownIdentity)) (\(item.shownIdentity.shownBuild))"
             m.specs =
                 "PowerPC \(cpu) · \(card) · \(item.ram >= 1024 && item.ram % 1024 == 0 ? "\(item.ram / 1024) GB" : "\(item.ram) MB") memory · \(item.diskGiB) GB disk"
@@ -613,6 +614,7 @@ final class PtolemyApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDra
                 try regular(resources.v5Firmware)
                 try regular(resources.v5Driver)
             }
+            if item.privateLAN { try resources.ensureLAN() }
             child.executableURL = resources.engine
             child.arguments = resources.arguments(
                 item, folder,
@@ -696,7 +698,7 @@ final class PtolemyApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDra
         guard !busy, let folder = selected else { return }
         do {
             var item = try Installation.load(folder)
-            let (alert, profile, screen, cpu, gpu, vram, ram, disk, display, upscale, scale) = settingsAlert(item)
+            let (alert, profile, screen, cpu, gpu, vram, ram, disk, display, upscale, scale, network) = settingsAlert(item)
             alert.beginSheetModal(for: window) { response in
                 if response == .alertThirdButtonReturn {
                     self.work {
@@ -723,6 +725,7 @@ final class PtolemyApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDra
                 let shown = screen.titleOfSelectedItem
                 item.screenName = NSScreen.screens.count < 2 || shown == NSScreen.main?.localizedName ? nil : shown
                 item.upscale = upscale.state == .on
+                item.network = network.indexOfSelectedItem == 1 ? "lan" : nil
                 let chosen = renderScales[scale.indexOfSelectedItem]
                 item.renderScale = chosen == defaultRenderScale ? nil : chosen  // nil follows the default
                 let limit = max(maxDiskGiB(item.installerIdentity), item.diskGiB)
