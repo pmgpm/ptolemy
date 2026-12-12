@@ -685,6 +685,7 @@ final class PtolemyApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDra
             )
             if item.phase == .ready, let id = try? installedIdentity(folder),
                 id.version != item.systemIdentity?.version || id.build != item.systemIdentity?.build
+                    || id.server != item.systemIdentity?.server  // a Server's name, also for a machine made before it was read
             {
                 item.systemIdentity = id  // an update installed in the guest shows in the window
                 try? item.save(folder)
