@@ -103,6 +103,10 @@ final class ProductLock {
 struct InstallerIdentity: Codable {
     var version: String
     var build: String
+    /// Mac OS X Server: the build its ServerVersion.plist names (10.1 Server: 5K10), nil for the client. The system
+    /// beneath is the client's of the same version (SystemVersion.plist: 10.1, 5G64), so the machine, its drivers and
+    /// its limits follow `system`; only the names differ. Absent in older installation.json files.
+    var server: String? = nil
     var system: String {  // the machine's name for the system: words and look follow it
         version.hasPrefix("10.5")
             ? "Leopard"
@@ -113,6 +117,8 @@ struct InstallerIdentity: Codable {
     var early: Bool { ["Cheetah", "Puma"].contains(system) }
     var classic: Bool { version.hasPrefix("9") }  // Mac OS 9 (os9Installer): no Mac OS X volume, kernel or Tools
     var tools: Bool { !classic }  // Jaguar and Panther get their own build of Ptolemy Tools (ProductResources.medium)
+    var shownBuild: String { server ?? build }  // the build the window shows: the Server's own for Mac OS X Server
+    var machineName: String { server == nil ? system : system + " Server" }  // the name a new machine gets
 }
 /// A Mac OS 9 install CD image, read raw: macOS 10.15 and later mount no HFS Standard volume. An Apple partition map
 /// (or none) and an HFS Standard volume whose Finder info names a blessed System Folder. Mac OS X discs are HFS Plus,
@@ -692,7 +698,15 @@ func validateSystemVolume(_ volume: URL, installer: Bool = true) throws -> Insta
     }
     try check(powerPC, "The selected system has no 32-bit PowerPC kernel")
     if installer { try directory(volume.appendingPathComponent("System/Installation/Packages")) }
-    return InstallerIdentity(version: v, build: version["ProductBuildVersion"] as? String ?? "")
+    var identity = InstallerIdentity(version: v, build: version["ProductBuildVersion"] as? String ?? "")
+    /* Mac OS X Server adds ServerVersion.plist beside SystemVersion.plist, on its install disc and on the installed
+     * disk ("Mac OS X Server", "10.1 Server", 5K10). */
+    if let data = try? Data(contentsOf: volume.appendingPathComponent("System/Library/CoreServices/ServerVersion.plist")),
+        let server = try? plist(data), (server["ProductName"] as? String)?.contains("Server") == true
+    {
+        identity.server = server["ProductBuildVersion"] as? String ?? identity.build
+    }
+    return identity
 }
 // Image ownership lasts through the child process. Detach only the exact IOMedia
 // object we attached; a recycled disk number is never an eject authority.

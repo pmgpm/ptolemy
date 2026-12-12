@@ -60,9 +60,13 @@ enum Art {
         if let l = info["PtolemyBuildLabel"] as? String, !l.isEmpty { s += (s.isEmpty ? "" : " · ") + l }
         return s
     }()
-    /* "Mac OS X Tiger 10.4.11": a system's full name, as the list and the pane show it. */
+    /* "Mac OS X Tiger 10.4.11", "Mac OS X Server 10.1": a system's full name, as the list and the pane show it. */
     static func fullName(_ identity: InstallerIdentity) -> String {
-        identity.classic ? "Mac OS 9" : identity.early ? "Mac OS X \(identity.version)" : "Mac OS X \(identity.system) \(identity.version)"
+        identity.classic
+            ? "Mac OS 9"
+            : identity.server != nil
+                ? "Mac OS X Server \(identity.version)"
+                : identity.early ? "Mac OS X \(identity.version)" : "Mac OS X \(identity.system) \(identity.version)"
     }
     /* Aspect-fill an image into r (cropped by the current clip). */
     static func fill(_ image: NSImage?, _ r: NSRect, fraction: CGFloat = 1) {
@@ -1002,7 +1006,7 @@ func settingsAlert(_ item: Installation) -> (
 ) {
     let alert = NSAlert()
     alert.messageText = "Settings for \(item.name)"
-    alert.informativeText = "\(Art.fullName(item.shownIdentity)) (\(item.shownIdentity.build))"
+    alert.informativeText = "\(Art.fullName(item.shownIdentity)) (\(item.shownIdentity.shownBuild))"
     alert.addButton(withTitle: "Save")
     alert.addButton(withTitle: "Cancel")
     if item.phase != .ready { alert.addButton(withTitle: "Resume Installer") }

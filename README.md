@@ -61,7 +61,8 @@ If you miss your Power Mac G4 or PowerBook G4, Ptolemy gives you one back, in a 
   memory; tests that need hardware Ptolemy does not have (FireWire, a modem) fail with that reason.
 - **Disks larger than 128 GiB** (LBA48).
 - **Mac OS X 10.0 and 10.1, for the curious.** They install from their CDs and start on a Radeon 7500 (10.1) or the
-  first Radeon (10.0). Not tuned and not for everyday use: see [Mac OS X 10.0 and 10.1](#mac-os-x-100-and-101).
+  first Radeon (10.0). Their Server editions are recognised and named as such. Not tuned and not for everyday use:
+  see [Mac OS X 10.0 and 10.1](#mac-os-x-100-and-101).
 - **Doom 3 faster in Leopard.** A frame the game samples as a larger texture (its `_currentRender`) no longer forces a
   read-back from the GPU every frame: demo1 at 1024×768 on the Radeon 9700, 63 → 73 fps.
 - **Textures with perspective on the Radeon 9000 in Mac OS 9.** ATI's RAVE sends vertices already in screen
@@ -304,7 +305,8 @@ everything in the machine was written for Ptolemy. Ptolemy contains no Apple sof
 - A Mac with Apple silicon and macOS 15 Sequoia or later.
 - An image of your own install disc: Mac OS 9.2.2 (a retail or universal CD), Mac OS X Jaguar 10.2 or Panther 10.3
   (CD 1; Ptolemy asks for the next ones), Tiger 10.4 or Leopard 10.5 (DVD). Ptolemy does not include or download Apple
-  software.
+  software. Mac OS X 10.0 and 10.1 install too (their Server discs are recognised), but are not for everyday use:
+  see [Mac OS X 10.0 and 10.1](#mac-os-x-100-and-101).
 
 Unzip it and move Ptolemy.app to Applications. Ptolemy is signed ad hoc, not notarized by Apple, so macOS refuses to
 open it the first time. Open System Settings → Privacy & Security and click Open Anyway next to the message about
@@ -393,25 +395,35 @@ Everything else is untested. Reports are welcome.
 
 ## Mac OS X 10.0 and 10.1
 
-They are in Ptolemy so that every PowerPC Mac OS X can start, not for work. Ptolemy creates such a machine with a note
-saying so. Why:
+These two are in Ptolemy so that every PowerPC release of Mac OS X can start. They are not meant for real work, and
+Ptolemy adds a note saying so to any machine it creates for them. For real use, choose Tiger or Leopard, which are
+the best tested, or Mac OS 9.2.2. Jaguar and Panther work too, but have not been tuned in detail.
 
-- **10.0 was hardly finished.** Apple sold Cheetah in March 2001 for $129, after a public beta. At launch it could not
-  play DVDs or burn discs (audio CDs came with 10.0.2, two months later), its interface responded slowly, kernel panics
-  were common, printer support was thin and few applications ran natively. New Macs still started Mac OS 9 by default.
-  It is often called a paid beta, and not unfairly.
-- **Apple said as much with 10.1.** Puma came six months later, in September 2001, as a free update for every 10.0
-  owner, with DVD playback, easier burning and a faster interface. Even 10.1 lacks much that later software expects.
-- **Window compositing on the CPU.** Quartz Extreme, which hands the compositing to the graphics card, came with 10.2.
-  On 10.0/10.1 the emulated G4 composites every window in software, so the Mac's GPU helps far less than elsewhere.
-- **Drivers and a machine of 2001.** Their ATI drivers know only the cards of that time and use the old NDRV display
-  path; Ptolemy gives them a Radeon 7500 (10.1) or the first Radeon (10.0) as a thin layer over its Radeon 9000 model,
-  untuned. Their kernels predate the G4 7447A (they run on the 7400 or 750 profile), and they have no driver for the USB
-  tablet or the RTL8139: a relative mouse, captured in the window, and the GMAC network.
-- **No Ptolemy Tools.** The oldest Tools are built for 10.2: no shared clipboard and no file transfer.
+Why 10.0 and 10.1 are best left as curiosities:
 
-For real use: Tiger or Leopard, which are the best tested, or Mac OS 9.2.2. Jaguar and Panther work, but have not been
-tuned in detail either.
+- **10.0 was barely finished.** Apple released Cheetah in March 2001 for $129, after a public beta. At launch it
+  could not play DVDs or burn discs (burning audio CDs arrived with 10.0.2, two months later). Its interface was slow,
+  kernel panics were common, printer support was thin and few applications ran natively. New Macs still started
+  Mac OS 9 by default. It is often called a paid beta, and fairly so.
+- **Apple admitted it with 10.1.** Puma followed six months later, in September 2001, free for every 10.0 owner, with
+  DVD playback, easier burning and a faster interface. Even so, 10.1 lacks much of what later software expects.
+- **Every window is composited by the CPU.** Quartz Extreme, which hands this work to the graphics card, came only with
+  10.2. On 10.0 and 10.1 the emulated G4 composites every window in software, so your Mac's GPU helps much less than
+  it does with later systems.
+- **Drivers from 2001.** Their ATI drivers know only the cards of that time and use the old NDRV display path. Ptolemy
+  shows them a Radeon 7500 (10.1) or the original Radeon (10.0), a thin, untuned layer over its Radeon 9000 model.
+  Their kernels predate the G4 7447A, so the machine uses a 7400 (G4) or 750 (G3) processor profile instead. They have
+  no driver for Ptolemy's USB tablet or its RTL8139 card, so the mouse is relative and must be captured in the window,
+  and the network goes through the built-in GMAC.
+- **No Ptolemy Tools.** The oldest Tools need 10.2, so there is no shared clipboard and no file transfer.
+
+### Mac OS X Server 10.0 and 10.1
+
+A Mac OS X Server disc is the client system of the same version with the server software on top. Ptolemy recognises
+it by the `ServerVersion.plist` beside `SystemVersion.plist` and names it as such ("Mac OS X Server 10.1 (5K10)", a
+machine called "Puma Server"). Everything else - processor, graphics card, mouse, network, the missing Tools - is
+the same as for the client 10.0 or 10.1 above. The 10.1 Server disc (5K10) is recognised; installing it and 10.0
+Server have not been tried yet.
 
 ## Classic Environment
 

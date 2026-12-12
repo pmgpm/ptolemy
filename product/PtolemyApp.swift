@@ -89,7 +89,7 @@ final class PtolemyApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDra
                         ? "Stopped" : item?.phase == .toolsPending ? "Setup: step 2 of 3" : "Installing: step 1 of 3"
                 return RowModel(
                     guest: item.map { Guest($0.installerIdentity) }, name: item?.name ?? "Unreadable machine",
-                    system: item.map { "\(Art.fullName($0.shownIdentity)) (\($0.shownIdentity.build))" } ?? "",
+                    system: item.map { "\(Art.fullName($0.shownIdentity)) (\($0.shownIdentity.shownBuild))" } ?? "",
                     state: state, running: live)
             }, selected: index)
         updateCard()
@@ -115,7 +115,7 @@ final class PtolemyApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDra
                     ? "Ready"
                     : item.phase == .toolsPending ? "Setup: Ptolemy Tools are next" : "Installation not finished"
             m.name = item.name
-            m.system = "\(Art.fullName(item.shownIdentity)) (\(item.shownIdentity.build))"
+            m.system = "\(Art.fullName(item.shownIdentity)) (\(item.shownIdentity.shownBuild))"
             m.specs =
                 "PowerPC \(cpu) · \(card) · \(item.ram >= 1024 && item.ram % 1024 == 0 ? "\(item.ram / 1024) GB" : "\(item.ram) MB") memory · \(item.diskGiB) GB disk"
             m.primary =
@@ -472,16 +472,17 @@ final class PtolemyApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSDra
                     f.slider.maxValue = Double(maxDiskGiB(identity))  // Mac OS 9: 128
                     f.slider.doubleValue = min(f.slider.doubleValue, f.slider.maxValue)
                     f.diskLabel.stringValue = "\(Int(f.slider.doubleValue)) GB"
-                    if ["Tiger", "Leopard", "Panther", "Jaguar", "Puma", "Cheetah", "Mac OS 9"].contains(f.name.stringValue) {
-                        f.name.stringValue = identity.system
+                    let names = ["Tiger", "Leopard", "Panther", "Jaguar", "Puma", "Cheetah", "Mac OS 9"]
+                    if (names + names.map { $0 + " Server" }).contains(f.name.stringValue) {
+                        f.name.stringValue = identity.machineName
                     }
-                    f.chosen.stringValue = "\(Art.fullName(identity)) (\(identity.build)) for PowerPC · \(url.lastPathComponent)"
+                    f.chosen.stringValue = "\(Art.fullName(identity)) (\(identity.shownBuild)) for PowerPC · \(url.lastPathComponent)"
                         + (identity.early  // owner 9.12: say so before the machine is made
                             ? "\nExperimental: not tuned, and not for everyday use - limited acceleration, no Ptolemy Tools." : "")
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.form?.chosen.stringValue = "Not a PowerPC Mac OS 9, Jaguar, Panther, Tiger or Leopard install disc: \(error)"
+                    self.form?.chosen.stringValue = "Not a PowerPC Mac OS 9 or Mac OS X 10.0-10.5 install disc: \(error)"
                 }
             }
         }

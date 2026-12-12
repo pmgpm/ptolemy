@@ -71,13 +71,13 @@ func productSnapshot(_ directory: String) throws {
     func row(_ i: Installation, _ state: String, running: Bool = false) -> RowModel {
         RowModel(
             guest: Guest(i.installerIdentity), name: i.name,
-            system: "\(Art.fullName(i.installerIdentity)) (\(i.installerIdentity.build))", state: state, running: running)
+            system: "\(Art.fullName(i.installerIdentity)) (\(i.installerIdentity.shownBuild))", state: state, running: running)
     }
     func pane(_ i: Installation, running: Bool) -> StageModel {
         let s = i.installerIdentity.system
         return StageModel(
             guest: Guest(i.installerIdentity), status: running ? "Running for 12 minutes" : "Ready", name: i.name,
-            system: "\(Art.fullName(i.installerIdentity)) (\(i.installerIdentity.build))",
+            system: "\(Art.fullName(i.installerIdentity)) (\(i.installerIdentity.shownBuild))",
             specs: "PowerPC G4 7447A · 2 GB memory · \(i.diskGiB) GB disk",
             note: running ? "To stop, shut down from \(s)’s Apple menu." : "",
             primary: running ? "Show \(s)’s Window" : "Start \(s)", primaryEnabled: true, actionsEnabled: !running, busy: false)

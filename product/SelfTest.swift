@@ -34,6 +34,28 @@ func productSelfTest() throws {
     try check(try validateSystemVolume(volume).system == "Leopard", "PPC Leopard validation")
     try plistData(["ProductVersion": "10.3.9", "ProductBuildVersion": "7W98"]).write(to: versions)
     try check(try validateSystemVolume(volume).system == "Panther", "PPC Panther validation")
+    /* Mac OS X Server: the client's SystemVersion.plist and the Server's own ServerVersion.plist (10.1 Server's disc). */
+    let serverVersions = volume.appendingPathComponent("System/Library/CoreServices/ServerVersion.plist")
+    try plistData(["ProductVersion": "10.1", "ProductBuildVersion": "5G64"]).write(to: versions)
+    try plistData(["ProductName": "Mac OS X Server", "ProductVersion": "10.1 Server", "ProductBuildVersion": "5K10"]).write(to: serverVersions)
+    let server = try validateSystemVolume(volume)
+    try check(
+        server.system == "Puma" && server.early && server.server == "5K10" && server.shownBuild == "5K10" && server.build == "5G64"
+            && server.machineName == "Puma Server" && Art.fullName(server) == "Mac OS X Server 10.1",
+        "Mac OS X Server 10.1: Puma beneath, named Server")
+    try plistData(["ProductVersion": "10.0.3", "ProductBuildVersion": "4P13"]).write(to: versions)
+    try plistData(["ProductName": "Mac OS X Server", "ProductVersion": "10.0.3 Server", "ProductBuildVersion": "4R14"]).write(to: serverVersions)
+    try check(
+        try validateSystemVolume(volume).system == "Cheetah" && Art.fullName(try validateSystemVolume(volume)) == "Mac OS X Server 10.0.3",
+        "Mac OS X Server 10.0")
+    try plistData(["ProductName": "Mac OS X", "ProductVersion": "10.1"]).write(to: serverVersions)
+    try check(try validateSystemVolume(volume).server == nil, "A ServerVersion.plist that names no Server")
+    try fm.removeItem(at: serverVersions)
+    try check(
+        try validateSystemVolume(volume).server == nil && Art.fullName(try validateSystemVolume(volume)) == "Mac OS X 10.0.3",
+        "The client without ServerVersion.plist")
+    let legacyIdentity = try JSONDecoder().decode(InstallerIdentity.self, from: Data(#"{"version":"10.1","build":"5G64"}"#.utf8))
+    try check(legacyIdentity.server == nil && legacyIdentity.shownBuild == "5G64", "installation.json without server")
     try plistData(["ProductVersion": "10.6", "ProductBuildVersion": "10A432"]).write(to: versions)
     try reject { _ = try validateSystemVolume(volume) }
     try plistData(["ProductVersion": "10.4.11", "ProductBuildVersion": "8S165"]).write(to: versions)
